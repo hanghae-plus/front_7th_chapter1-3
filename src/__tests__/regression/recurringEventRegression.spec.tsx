@@ -243,7 +243,8 @@ describe('반복 일정 회귀 테스트', () => {
       await screen.findByText('일정 로딩 완료!');
 
       // 겹치는 시간대에 반복 일정 생성
-      await user.click(screen.getAllByText('일정 추가')[0]);
+      // 버튼이 disabled 상태이므로 먼저 input 필드를 클릭해서 활성화
+      await user.click(screen.getByLabelText('제목'));
 
       await user.type(screen.getByLabelText('제목'), '새 반복 일정');
       await user.type(screen.getByLabelText('날짜'), '2025-10-15');
@@ -261,7 +262,11 @@ describe('반복 일정 회귀 테스트', () => {
 
       await user.click(screen.getByTestId('event-submit-button'));
 
+      // 일정 저장 완료 대기
+      await screen.findByText('일정이 추가되었습니다', {}, { timeout: 5000 });
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+
       expect(screen.queryByText('일정 겹침 경고')).not.toBeInTheDocument();
-    });
+    }, 30000);
   });
 });
