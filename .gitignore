@@ -8,3 +8,11 @@ node_modules
 /.local-browsers/
 /allure-results/
 /.allure/
+
+# Playwright
+/blob-report/
+/playwright/.auth/
+
+# E2E test databases (auto-generated)
+e2e.json
+e2e-*.json
