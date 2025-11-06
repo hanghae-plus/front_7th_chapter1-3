@@ -1,44 +1,35 @@
-import {
-  ChevronLeft,
-  ChevronRight,
-  Close,
-  Delete,
-  Edit,
-  Notifications,
-  Repeat,
-} from '@mui/icons-material';
+import ChevronLeft from '@mui/icons-material/ChevronLeft';
+import ChevronRight from '@mui/icons-material/ChevronRight';
+import Close from '@mui/icons-material/Close';
+import Delete from '@mui/icons-material/Delete';
+import Edit from '@mui/icons-material/Edit';
+import Notifications from '@mui/icons-material/Notifications';
+import Repeat from '@mui/icons-material/Repeat';
 import {
   Alert,
   AlertTitle,
   Box,
   Button,
-  Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogContentText,
-  DialogTitle,
   FormControl,
-  FormControlLabel,
   FormLabel,
   IconButton,
   MenuItem,
   Select,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
 import { useSnackbar } from 'notistack';
-import { useState } from 'react';
+import { DragEvent as ReactDragEvent, useState } from 'react';
 
-import RecurringEventDialog from './components/RecurringEventDialog.tsx';
+import MonthView from './components/CalenderView/MonthView.tsx';
+import WeekView from './components/CalenderView/WeekView.tsx';
+import OverlappingConfirmDialog from './components/Dialog/OverlappingConfirmDialog.tsx';
+import RecurringEventDialog from './components/Dialog/RecurringEventDialog.tsx';
+import CheckboxForm from './components/Form/CheckboxForm.tsx';
+import InputForm from './components/Form/InputForm.tsx';
+import SelectForm from './components/Form/SelectForm.tsx';
 import { useCalendarView } from './hooks/useCalendarView.ts';
 import { useEventForm } from './hooks/useEventForm.ts';
 import { useEventOperations } from './hooks/useEventOperations.ts';
@@ -46,20 +37,11 @@ import { useNotifications } from './hooks/useNotifications.ts';
 import { useRecurringEventOperations } from './hooks/useRecurringEventOperations.ts';
 import { useSearch } from './hooks/useSearch.ts';
 import { Event, EventForm, RepeatType } from './types.ts';
-import {
-  formatDate,
-  formatMonth,
-  formatWeek,
-  getEventsForDay,
-  getWeekDates,
-  getWeeksAtMonth,
-} from './utils/dateUtils.ts';
+import { getEventsForDay, getWeekDates, getWeeksAtMonth } from './utils/dateUtils.ts';
 import { findOverlappingEvents } from './utils/eventOverlap.ts';
 import { getTimeErrorMessage } from './utils/timeValidation.ts';
 
 const categories = ['업무', '개인', '가족', '기타'];
-
-const weekDays = ['일', '월', '화', '수', '목', '금', '토'];
 
 const notificationOptions = [
   { value: 1, label: '1분 전' },
@@ -68,28 +50,6 @@ const notificationOptions = [
   { value: 120, label: '2시간 전' },
   { value: 1440, label: '1일 전' },
 ];
-
-// 스타일 상수
-const eventBoxStyles = {
-  notified: {
-    backgroundColor: '#ffebee',
-    fontWeight: 'bold',
-    color: '#d32f2f',
-  },
-  normal: {
-    backgroundColor: '#f5f5f5',
-    fontWeight: 'normal',
-    color: 'inherit',
-  },
-  common: {
-    p: 0.5,
-    my: 0.5,
-    borderRadius: 1,
-    minHeight: '18px',
-    width: '100%',
-    overflow: 'hidden',
-  },
-};
 
 const getRepeatTypeLabel = (type: RepeatType): string => {
   switch (type) {
@@ -165,15 +125,89 @@ function App() {
   const [recurringEditMode, setRecurringEditMode] = useState<boolean | null>(null); // true = single, false = all
   const [recurringDialogMode, setRecurringDialogMode] = useState<'edit' | 'delete'>('edit');
 
+  // 드래그 앤 드롭 상태
+  const [draggedEventId, setDraggedEventId] = useState<string | null>(null);
+  const [dragOverCellDate, setDragOverCellDate] = useState<string | null>(null);
+  const [pendingDropTargetDate, setPendingDropTargetDate] = useState<string | null>(null);
+  const [pendingOverlapDropEvent, setPendingOverlapDropEvent] = useState<Event | null>(null);
+
   const { enqueueSnackbar } = useSnackbar();
 
   const handleRecurringConfirm = async (editSingleOnly: boolean) => {
     if (recurringDialogMode === 'edit' && pendingRecurringEdit) {
-      // 편집 모드 저장하고 편집 폼으로 이동
-      setRecurringEditMode(editSingleOnly);
-      editEvent(pendingRecurringEdit);
+      // 로컬 변수에 날짜 정보 저장 (상태 초기화 전)
+      const targetDate = pendingDropTargetDate;
+
+      const eventToEdit = targetDate
+        ? { ...pendingRecurringEdit, date: targetDate }
+        : pendingRecurringEdit;
+
+      // 다이얼로그 먼저 닫기
       setIsRecurringDialogOpen(false);
       setPendingRecurringEdit(null);
+      setPendingDropTargetDate(null);
+
+      // 드래그 앤 드롭인 경우 바로 API 호출
+      if (targetDate) {
+        try {
+          let response;
+          if (editSingleOnly) {
+            // 단일 수정: PUT /api/events/:id
+            response = await fetch(`/api/events/${eventToEdit.id}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(eventToEdit),
+            });
+          } else {
+            // 전체 수정: 같은 repeat.id를 가진 모든 이벤트 찾아서 날짜 변경
+            const repeatId = pendingRecurringEdit.repeat.id;
+            if (!repeatId) {
+              throw new Error('Repeat ID not found');
+            }
+
+            // 같은 repeat.id를 가진 모든 이벤트 찾기
+            const seriesEvents = events.filter((e) => e.repeat.id === repeatId);
+
+            // 날짜 오프셋 계산 (일 단위)
+            const originalDate = new Date(pendingRecurringEdit.date);
+            const newDate = new Date(targetDate);
+            const dayOffset = Math.round(
+              (newDate.getTime() - originalDate.getTime()) / (1000 * 60 * 60 * 24)
+            );
+
+            // 모든 반복 일정의 날짜를 오프셋만큼 이동
+            const updatedEvents = seriesEvents.map((event) => {
+              const eventDate = new Date(event.date);
+              eventDate.setDate(eventDate.getDate() + dayOffset);
+              return {
+                ...event,
+                date: eventDate.toISOString().split('T')[0],
+              };
+            });
+
+            // PUT /api/events-list로 여러 이벤트 한 번에 업데이트
+            response = await fetch('/api/events-list', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ events: updatedEvents }),
+            });
+          }
+
+          if (!response.ok) {
+            throw new Error('Failed to update event');
+          }
+
+          await fetchEvents();
+          enqueueSnackbar('일정이 이동되었습니다', { variant: 'success' });
+        } catch (error) {
+          console.error('Error moving event:', error);
+          enqueueSnackbar('일정 이동 실패', { variant: 'error' });
+        }
+      } else {
+        // 편집 버튼에서 온 경우: 편집 모드 저장 후 편집 폼 열기
+        setRecurringEditMode(editSingleOnly);
+        editEvent(eventToEdit);
+      }
     } else if (recurringDialogMode === 'delete' && pendingRecurringDelete) {
       // 반복 일정 삭제 처리
       try {
@@ -213,6 +247,167 @@ function App() {
     } else {
       // Regular event deletion
       deleteEvent(event.id);
+    }
+  };
+
+  // 드래그 앤 드롭 핸들러
+  const handleDragStart = (e: ReactDragEvent<HTMLElement>, eventId: string) => {
+    setDraggedEventId(eventId);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', eventId);
+
+    // 드래그 중인 요소에 스타일 적용
+    const target = e.currentTarget as HTMLElement;
+    target.style.opacity = '0.5';
+    target.setAttribute('data-dragging', 'true');
+  };
+
+  const handleDragEnd = (e: ReactDragEvent<HTMLElement>) => {
+    setDraggedEventId(null);
+    setDragOverCellDate(null);
+
+    // 드래그 종료 시 스타일 복원
+    const target = e.currentTarget as HTMLElement;
+    target.style.opacity = '1';
+    target.removeAttribute('data-dragging');
+
+    // body 커서 스타일 복원
+    document.body.style.cursor = '';
+  };
+
+  const handleDragOverCell = (e: ReactDragEvent<HTMLElement>, dateString: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOverCellDate(dateString);
+
+    // 셀에 droppable 속성과 배경색 즉시 추가 (DOM 직접 조작)
+    const target = e.currentTarget as HTMLElement;
+    target.setAttribute('data-droppable', 'true');
+    target.style.backgroundColor = '#e3f2fd';
+
+    // body 커서 스타일 제거 (캘린더 내부)
+    document.body.style.cursor = '';
+  };
+
+  const handleDragLeaveCell = (e: ReactDragEvent<HTMLElement>) => {
+    const target = e.currentTarget as HTMLElement;
+    target.removeAttribute('data-droppable');
+    target.style.backgroundColor = '';
+  };
+
+  const handleDragOverOutside = (e: ReactDragEvent<HTMLElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    // 캘린더 외부일 때 not-allowed 커서 표시 (즉시 반영)
+    document.body.style.cursor = 'not-allowed';
+  };
+
+  const handleDrop = async (e: ReactDragEvent<HTMLElement>, targetDateString: string) => {
+    e.preventDefault();
+    const target = e.currentTarget as HTMLElement;
+    target.removeAttribute('data-droppable');
+    target.style.backgroundColor = '';
+
+    // dataTransfer에서 이벤트 ID 가져오기 (상태와 함께 사용)
+    const eventId = draggedEventId || e.dataTransfer.getData('text/plain');
+    if (!eventId) return;
+
+    // 드래그된 이벤트 찾기
+    const draggedEvent = events.find((event) => event.id === eventId);
+    if (!draggedEvent) return;
+
+    // 동일 날짜에 드롭하면 아무것도 안함
+    if (draggedEvent.date === targetDateString) {
+      // 드래그 상태 초기화 (동일 날짜 드롭도 상태 초기화 필요)
+      setDraggedEventId(null);
+      setDragOverCellDate(null);
+
+      // 드래그 중인 요소의 스타일 복원
+      const draggedElement = document.querySelector('[data-dragging="true"]') as HTMLElement;
+      if (draggedElement) {
+        draggedElement.style.opacity = '1';
+        draggedElement.removeAttribute('data-dragging');
+      }
+      return;
+    }
+
+    // 반복 일정인 경우 다이얼로그 표시
+    if (isRecurringEvent(draggedEvent)) {
+      setPendingRecurringEdit(draggedEvent);
+      setPendingDropTargetDate(targetDateString);
+      setRecurringDialogMode('edit');
+      setIsRecurringDialogOpen(true);
+
+      // 드래그 상태 초기화
+      setDraggedEventId(null);
+      setDragOverCellDate(null);
+
+      // 드래그 중인 요소의 스타일 복원
+      const draggedElement = document.querySelector('[data-dragging="true"]') as HTMLElement;
+      if (draggedElement) {
+        draggedElement.style.opacity = '1';
+        draggedElement.removeAttribute('data-dragging');
+      }
+      return;
+    }
+
+    // 날짜만 변경하고 시간은 유지
+    const updatedEvent: Event = {
+      ...draggedEvent,
+      date: targetDateString,
+    };
+
+    // 겹침 감지: 드롭 대상 날짜/시간대에 겹치는 일정이 있는지 확인
+    const overlapping = findOverlappingEvents(updatedEvent, events);
+    if (overlapping.length > 0) {
+      setOverlappingEvents(overlapping);
+      setPendingOverlapDropEvent(updatedEvent);
+      setIsOverlapDialogOpen(true);
+
+      // 드래그 상태 초기화 및 스타일 복원
+      setDraggedEventId(null);
+      setDragOverCellDate(null);
+      const draggedElement = document.querySelector('[data-dragging="true"]') as HTMLElement;
+      if (draggedElement) {
+        draggedElement.style.opacity = '1';
+        draggedElement.removeAttribute('data-dragging');
+      }
+      return;
+    }
+
+    try {
+      // 겹침이 없으면 바로 업데이트
+      const response = await fetch(`/api/events/${draggedEvent.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedEvent),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to update event');
+      }
+
+      await fetchEvents();
+      enqueueSnackbar('일정이 이동되었습니다', { variant: 'success' });
+
+      setDraggedEventId(null);
+      setDragOverCellDate(null);
+      const draggedElement = document.querySelector('[data-dragging="true"]') as HTMLElement;
+      if (draggedElement) {
+        draggedElement.style.opacity = '1';
+        draggedElement.removeAttribute('data-dragging');
+      }
+    } catch (error) {
+      console.error('Error moving event:', error);
+      enqueueSnackbar('일정 이동 실패', { variant: 'error' });
+    }
+  };
+
+  const handleDateCellClick = (dateString: string, day: number | null) => {
+    // 편집 모드가 아니고, 드래그 중이 아니고, 유효한 날짜인 경우에만 처리
+    if (!editingEvent && !draggedEventId && day !== null && dateString) {
+      setDate(dateString);
     }
   };
 
@@ -293,82 +488,21 @@ function App() {
   const renderWeekView = () => {
     const weekDates = getWeekDates(currentDate);
     return (
-      <Stack data-testid="week-view" spacing={4} sx={{ width: '100%' }}>
-        <Typography variant="h5">{formatWeek(currentDate)}</Typography>
-        <TableContainer>
-          <Table sx={{ tableLayout: 'fixed', width: '100%' }}>
-            <TableHead>
-              <TableRow>
-                {weekDays.map((day) => (
-                  <TableCell key={day} sx={{ width: '14.28%', padding: 1, textAlign: 'center' }}>
-                    {day}
-                  </TableCell>
-                ))}
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              <TableRow>
-                {weekDates.map((date) => (
-                  <TableCell
-                    key={date.toISOString()}
-                    sx={{
-                      height: '120px',
-                      verticalAlign: 'top',
-                      width: '14.28%',
-                      padding: 1,
-                      border: '1px solid #e0e0e0',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <Typography variant="body2" fontWeight="bold">
-                      {date.getDate()}
-                    </Typography>
-                    {filteredEvents
-                      .filter(
-                        (event) => new Date(event.date).toDateString() === date.toDateString()
-                      )
-                      .map((event) => {
-                        const isNotified = notifiedEvents.includes(event.id);
-                        const isRepeating = event.repeat.type !== 'none';
-
-                        return (
-                          <Box
-                            key={event.id}
-                            sx={{
-                              ...eventBoxStyles.common,
-                              ...(isNotified ? eventBoxStyles.notified : eventBoxStyles.normal),
-                            }}
-                          >
-                            <Stack direction="row" spacing={1} alignItems="center">
-                              {isNotified && <Notifications fontSize="small" />}
-                              {/* ! TEST CASE */}
-                              {isRepeating && (
-                                <Tooltip
-                                  title={`${event.repeat.interval}${getRepeatTypeLabel(event.repeat.type)}마다 반복${
-                                    event.repeat.endDate ? ` (종료: ${event.repeat.endDate})` : ''
-                                  }`}
-                                >
-                                  <Repeat fontSize="small" />
-                                </Tooltip>
-                              )}
-                              <Typography
-                                variant="caption"
-                                noWrap
-                                sx={{ fontSize: '0.75rem', lineHeight: 1.2 }}
-                              >
-                                {event.title}
-                              </Typography>
-                            </Stack>
-                          </Box>
-                        );
-                      })}
-                  </TableCell>
-                ))}
-              </TableRow>
-            </TableBody>
-          </Table>
-        </TableContainer>
-      </Stack>
+      <WeekView
+        currentDate={currentDate}
+        weekDates={weekDates}
+        holidays={holidays}
+        handleDateCellClick={handleDateCellClick}
+        handleDragOverCell={handleDragOverCell}
+        handleDragLeaveCell={handleDragLeaveCell}
+        handleDrop={handleDrop}
+        handleDragStart={handleDragStart}
+        handleDragEnd={handleDragEnd}
+        getRepeatTypeLabel={getRepeatTypeLabel}
+        filteredEvents={filteredEvents}
+        dragOverCellDate={dragOverCellDate}
+        notifiedEvents={notifiedEvents}
+      />
     );
   };
 
@@ -376,104 +510,22 @@ function App() {
     const weeks = getWeeksAtMonth(currentDate);
 
     return (
-      <Stack data-testid="month-view" spacing={4} sx={{ width: '100%' }}>
-        <Typography variant="h5">{formatMonth(currentDate)}</Typography>
-        <TableContainer>
-          <Table sx={{ tableLayout: 'fixed', width: '100%' }}>
-            <TableHead>
-              <TableRow>
-                {weekDays.map((day) => (
-                  <TableCell key={day} sx={{ width: '14.28%', padding: 1, textAlign: 'center' }}>
-                    {day}
-                  </TableCell>
-                ))}
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {weeks.map((week, weekIndex) => (
-                <TableRow key={weekIndex}>
-                  {week.map((day, dayIndex) => {
-                    const dateString = day ? formatDate(currentDate, day) : '';
-                    const holiday = holidays[dateString];
-
-                    return (
-                      <TableCell
-                        key={dayIndex}
-                        sx={{
-                          height: '120px',
-                          verticalAlign: 'top',
-                          width: '14.28%',
-                          padding: 1,
-                          border: '1px solid #e0e0e0',
-                          overflow: 'hidden',
-                          position: 'relative',
-                        }}
-                      >
-                        {day && (
-                          <>
-                            <Typography variant="body2" fontWeight="bold">
-                              {day}
-                            </Typography>
-                            {holiday && (
-                              <Typography variant="body2" color="error">
-                                {holiday}
-                              </Typography>
-                            )}
-                            {getEventsForDay(filteredEvents, day).map((event) => {
-                              const isNotified = notifiedEvents.includes(event.id);
-                              const isRepeating = event.repeat.type !== 'none';
-
-                              return (
-                                <Box
-                                  key={event.id}
-                                  sx={{
-                                    p: 0.5,
-                                    my: 0.5,
-                                    backgroundColor: isNotified ? '#ffebee' : '#f5f5f5',
-                                    borderRadius: 1,
-                                    fontWeight: isNotified ? 'bold' : 'normal',
-                                    color: isNotified ? '#d32f2f' : 'inherit',
-                                    minHeight: '18px',
-                                    width: '100%',
-                                    overflow: 'hidden',
-                                  }}
-                                >
-                                  <Stack direction="row" spacing={1} alignItems="center">
-                                    {isNotified && <Notifications fontSize="small" />}
-                                    {/* ! TEST CASE */}
-                                    {isRepeating && (
-                                      <Tooltip
-                                        title={`${event.repeat.interval}${getRepeatTypeLabel(event.repeat.type)}마다 반복${
-                                          event.repeat.endDate
-                                            ? ` (종료: ${event.repeat.endDate})`
-                                            : ''
-                                        }`}
-                                      >
-                                        <Repeat fontSize="small" />
-                                      </Tooltip>
-                                    )}
-                                    <Typography
-                                      variant="caption"
-                                      noWrap
-                                      sx={{ fontSize: '0.75rem', lineHeight: 1.2 }}
-                                    >
-                                      {event.title}
-                                    </Typography>
-                                  </Stack>
-                                </Box>
-                              );
-                            })}
-                          </>
-                        )}
-                      </TableCell>
-                    );
-                  })}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-      </Stack>
+      <MonthView
+        currentDate={currentDate}
+        weeks={weeks}
+        holidays={holidays}
+        handleDragLeaveCell={handleDragLeaveCell}
+        handleDragOverCell={handleDragOverCell}
+        handleDrop={handleDrop}
+        handleDateCellClick={handleDateCellClick}
+        handleDragStart={handleDragStart}
+        handleDragEnd={handleDragEnd}
+        getEventsForDay={getEventsForDay}
+        getRepeatTypeLabel={getRepeatTypeLabel}
+        dragOverCellDate={dragOverCellDate}
+        filteredEvents={filteredEvents}
+        notifiedEvents={notifiedEvents}
+      />
     );
   };
 
@@ -482,185 +534,135 @@ function App() {
       <Stack direction="row" spacing={6} sx={{ height: '100%' }}>
         <Stack spacing={2} sx={{ width: '20%' }}>
           <Typography variant="h4">{editingEvent ? '일정 수정' : '일정 추가'}</Typography>
+          <InputForm
+            id="title"
+            label="제목"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
 
-          <FormControl fullWidth>
-            <FormLabel htmlFor="title">제목</FormLabel>
-            <TextField
-              id="title"
-              size="small"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </FormControl>
-
-          <FormControl fullWidth>
-            <FormLabel htmlFor="date">날짜</FormLabel>
-            <TextField
-              id="date"
-              size="small"
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </FormControl>
+          <InputForm
+            id="date"
+            label="날짜"
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            type="date"
+          />
 
           <Stack direction="row" spacing={2}>
-            <FormControl fullWidth>
-              <FormLabel htmlFor="start-time">시작 시간</FormLabel>
-              <Tooltip title={startTimeError || ''} open={!!startTimeError} placement="top">
-                <TextField
-                  id="start-time"
-                  size="small"
-                  type="time"
-                  value={startTime}
-                  onChange={handleStartTimeChange}
-                  onBlur={() => getTimeErrorMessage(startTime, endTime)}
-                  error={!!startTimeError}
-                />
-              </Tooltip>
-            </FormControl>
-            <FormControl fullWidth>
-              <FormLabel htmlFor="end-time">종료 시간</FormLabel>
-              <Tooltip title={endTimeError || ''} open={!!endTimeError} placement="top">
-                <TextField
-                  id="end-time"
-                  size="small"
-                  type="time"
-                  value={endTime}
-                  onChange={handleEndTimeChange}
-                  onBlur={() => getTimeErrorMessage(startTime, endTime)}
-                  error={!!endTimeError}
-                />
-              </Tooltip>
-            </FormControl>
+            <InputForm
+              id="start-time"
+              label="시작 시간"
+              value={startTime}
+              type="time"
+              onChange={handleStartTimeChange}
+              onBlur={() => getTimeErrorMessage(startTime, endTime)}
+              error={startTimeError}
+            />
+            <InputForm
+              id="end-time"
+              label="종료 시간"
+              value={endTime}
+              type="time"
+              onChange={handleEndTimeChange}
+              onBlur={() => getTimeErrorMessage(startTime, endTime)}
+              error={endTimeError}
+            />
           </Stack>
 
-          <FormControl fullWidth>
-            <FormLabel htmlFor="description">설명</FormLabel>
-            <TextField
-              id="description"
-              size="small"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </FormControl>
+          <InputForm
+            id="description"
+            label="설명"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
 
-          <FormControl fullWidth>
-            <FormLabel htmlFor="location">위치</FormLabel>
-            <TextField
-              id="location"
-              size="small"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-            />
-          </FormControl>
+          <InputForm
+            id="location"
+            label="위치"
+            value={location}
+            onChange={(e) => setLocation(e.target.value)}
+          />
 
-          <FormControl fullWidth>
-            <FormLabel id="category-label">카테고리</FormLabel>
-            <Select
-              id="category"
-              size="small"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              aria-labelledby="category-label"
-              aria-label="카테고리"
-            >
-              {categories.map((cat) => (
-                <MenuItem key={cat} value={cat} aria-label={`${cat}-option`}>
-                  {cat}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+          <SelectForm
+            id={'category'}
+            label={'카테고리'}
+            labelId={'category-label'}
+            value={category}
+            onChange={(value) => setCategory(value as string)}
+            options={categories.map((category) => ({
+              value: category,
+              label: category,
+              ariaLabel: `${category}-option`,
+            }))}
+            ariaLabel={'카테고리'}
+          />
 
           {!editingEvent && (
-            <FormControl>
-              <FormControlLabel
-                control={
-                  <Checkbox
-                    checked={isRepeating}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setIsRepeating(checked);
-                      if (checked) {
-                        setRepeatType('daily');
-                      } else {
-                        setRepeatType('none');
-                      }
-                    }}
-                  />
+            <CheckboxForm
+              label="반복 일정"
+              checkedValue={isRepeating}
+              onChange={(value) => {
+                setIsRepeating(value);
+                if (value) {
+                  setRepeatType('daily');
+                } else {
+                  setRepeatType('none');
                 }
-                label="반복 일정"
-              />
-            </FormControl>
+              }}
+              fullWidth={false}
+            />
           )}
 
           {/* ! TEST CASE */}
           {isRepeating && !editingEvent && (
             <Stack spacing={2}>
-              <FormControl fullWidth>
-                <FormLabel>반복 유형</FormLabel>
-                <Select
-                  size="small"
-                  value={repeatType}
-                  aria-label="반복 유형"
-                  onChange={(e) => setRepeatType(e.target.value as RepeatType)}
-                >
-                  <MenuItem value="daily" aria-label="daily-option">
-                    매일
-                  </MenuItem>
-                  <MenuItem value="weekly" aria-label="weekly-option">
-                    매주
-                  </MenuItem>
-                  <MenuItem value="monthly" aria-label="monthly-option">
-                    매월
-                  </MenuItem>
-                  <MenuItem value="yearly" aria-label="yearly-option">
-                    매년
-                  </MenuItem>
-                </Select>
-              </FormControl>
+              <SelectForm
+                id={'repeat-type'}
+                label={'반복 유형'}
+                labelId={'repeat-type-label'}
+                ariaLabel={'반복 유형'}
+                value={repeatType}
+                onChange={(value) => setRepeatType(value as RepeatType)}
+                options={[
+                  { value: 'daily', label: '매일', ariaLabel: 'daily-option' },
+                  { value: 'weekly', label: '매주', ariaLabel: 'weekly-option' },
+                  { value: 'monthly', label: '매월', ariaLabel: 'monthly-option' },
+                  { value: 'yearly', label: '매년', ariaLabel: 'yearly-option' },
+                ]}
+              />
               <Stack direction="row" spacing={2}>
-                <FormControl fullWidth>
-                  <FormLabel htmlFor="repeat-interval">반복 간격</FormLabel>
-                  <TextField
-                    id="repeat-interval"
-                    size="small"
-                    type="number"
-                    value={repeatInterval}
-                    onChange={(e) => setRepeatInterval(Number(e.target.value))}
-                    slotProps={{ htmlInput: { min: 1 } }}
-                  />
-                </FormControl>
-                <FormControl fullWidth>
-                  <FormLabel htmlFor="repeat-end-date">반복 종료일</FormLabel>
-                  <TextField
-                    id="repeat-end-date"
-                    size="small"
-                    type="date"
-                    value={repeatEndDate}
-                    onChange={(e) => setRepeatEndDate(e.target.value)}
-                  />
-                </FormControl>
+                <InputForm
+                  id="repeat-interval"
+                  label="반복 간격"
+                  value={repeatInterval}
+                  onChange={(e) => setRepeatInterval(Number(e.target.value))}
+                  type="number"
+                />
+                <InputForm
+                  id="repeat-end-date"
+                  label="반복 종료일"
+                  value={repeatEndDate}
+                  onChange={(e) => setRepeatEndDate(e.target.value)}
+                  type="date"
+                />
               </Stack>
             </Stack>
           )}
 
-          <FormControl fullWidth>
-            <FormLabel htmlFor="notification">알림 설정</FormLabel>
-            <Select
-              id="notification"
-              size="small"
-              value={notificationTime}
-              onChange={(e) => setNotificationTime(Number(e.target.value))}
-            >
-              {notificationOptions.map((option) => (
-                <MenuItem key={option.value} value={option.value}>
-                  {option.label}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+          <SelectForm
+            id={'notification'}
+            label={'알림 설정'}
+            labelId={'notification-label'}
+            value={notificationTime}
+            onChange={(value) => setNotificationTime(Number(value))}
+            options={notificationOptions.map((option) => ({
+              value: option.value,
+              label: option.label,
+              ariaLabel: `${option.value}-option`,
+            }))}
+            ariaLabel={'알림 설정'}
+          />
 
           <Button
             data-testid="event-submit-button"
@@ -705,6 +707,7 @@ function App() {
           data-testid="event-list"
           spacing={2}
           sx={{ width: '30%', height: '100%', overflowY: 'auto' }}
+          onDragOver={handleDragOverOutside}
         >
           <FormControl fullWidth>
             <FormLabel htmlFor="search">일정 검색</FormLabel>
@@ -784,46 +787,52 @@ function App() {
         </Stack>
       </Stack>
 
-      <Dialog open={isOverlapDialogOpen} onClose={() => setIsOverlapDialogOpen(false)}>
-        <DialogTitle>일정 겹침 경고</DialogTitle>
-        <DialogContent>
-          <DialogContentText>다음 일정과 겹칩니다:</DialogContentText>
-          {overlappingEvents.map((event) => (
-            <Typography key={event.id} sx={{ ml: 1, mb: 1 }}>
-              {event.title} ({event.date} {event.startTime}-{event.endTime})
-            </Typography>
-          ))}
-          <DialogContentText>계속 진행하시겠습니까?</DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setIsOverlapDialogOpen(false)}>취소</Button>
-          <Button
-            color="error"
-            onClick={() => {
-              setIsOverlapDialogOpen(false);
-              saveEvent({
-                id: editingEvent ? editingEvent.id : undefined,
-                title,
-                date,
-                startTime,
-                endTime,
-                description,
-                location,
-                category,
-                repeat: {
-                  type: isRepeating ? repeatType : 'none',
-                  interval: repeatInterval,
-                  endDate: repeatEndDate || undefined,
-                },
-                notificationTime,
+      <OverlappingConfirmDialog
+        isOverlapDialogOpen={isOverlapDialogOpen}
+        setIsOverlapDialogOpen={setIsOverlapDialogOpen}
+        setPendingOverlapDropEvent={setPendingOverlapDropEvent}
+        overlappingEvents={overlappingEvents}
+        handleConfirmClick={async () => {
+          setIsOverlapDialogOpen(false);
+          if (pendingOverlapDropEvent) {
+            try {
+              const response = await fetch(`/api/events/${pendingOverlapDropEvent.id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(pendingOverlapDropEvent),
               });
-            }}
-          >
-            계속 진행
-          </Button>
-        </DialogActions>
-      </Dialog>
-
+              if (!response.ok) {
+                throw new Error('Failed to update event');
+              }
+              await fetchEvents();
+              enqueueSnackbar('일정이 이동되었습니다', { variant: 'success' });
+            } catch (error) {
+              console.error('Error moving event:', error);
+              enqueueSnackbar('일정 이동 실패', { variant: 'error' });
+            } finally {
+              setPendingOverlapDropEvent(null);
+            }
+          } else {
+            // 폼 편집 시 겹침 확인으로 열린 경우 기존 동작 유지
+            saveEvent({
+              id: editingEvent ? editingEvent.id : undefined,
+              title,
+              date,
+              startTime,
+              endTime,
+              description,
+              location,
+              category,
+              repeat: {
+                type: isRepeating ? repeatType : 'none',
+                interval: repeatInterval,
+                endDate: repeatEndDate || undefined,
+              },
+              notificationTime,
+            });
+          }
+        }}
+      />
       <RecurringEventDialog
         open={isRecurringDialogOpen}
         onClose={() => {
