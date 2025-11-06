@@ -36,7 +36,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useSnackbar } from 'notistack';
-import { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 import RecurringEventDialog from './components/RecurringEventDialog.tsx';
 import { useCalendarView } from './hooks/useCalendarView.ts';
@@ -164,8 +164,76 @@ function App() {
   const [pendingRecurringDelete, setPendingRecurringDelete] = useState<Event | null>(null);
   const [recurringEditMode, setRecurringEditMode] = useState<boolean | null>(null); // true = single, false = all
   const [recurringDialogMode, setRecurringDialogMode] = useState<'edit' | 'delete'>('edit');
+  const [draggedEvent, setDraggedEvent] = useState<Event | null>(null);
 
   const { enqueueSnackbar } = useSnackbar();
+
+  // Initialize Dialog states on component mount to prevent state leakage in E2E tests
+  useEffect(() => {
+    // Reset all Dialog states when app loads
+    const initializeDialogStates = () => {
+      setIsOverlapDialogOpen(false);
+      setOverlappingEvents([]);
+      setIsRecurringDialogOpen(false);
+      setPendingRecurringEdit(null);
+      setPendingRecurringDelete(null);
+      setRecurringEditMode(null);
+      setRecurringDialogMode('edit');
+      setDraggedEvent(null);
+    };
+
+    // Initialize on mount
+    initializeDialogStates();
+
+    // Expose reset function to window for E2E tests
+    if (typeof window !== 'undefined') {
+      (window as any).__resetDialogStates__ = initializeDialogStates;
+    }
+  }, []);
+
+  const handleDragStart = (e: React.DragEvent<HTMLDivElement>, event: Event) => {
+    if (event.repeat.type !== 'none') return; // Don't allow dragging recurring events
+    setDraggedEvent(event);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLTableCellElement>) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLTableCellElement>, targetDate: string) => {
+    e.preventDefault();
+
+    if (!draggedEvent || draggedEvent.date === targetDate) {
+      setDraggedEvent(null);
+      return;
+    }
+
+    const updatedEvent = {
+      ...draggedEvent,
+      date: targetDate,
+    };
+
+    // Check for overlaps
+    const overlapping = findOverlappingEvents(updatedEvent, events);
+    if (overlapping.length > 0) {
+      setOverlappingEvents(overlapping);
+      setIsOverlapDialogOpen(true);
+      setDraggedEvent(updatedEvent);
+      return;
+    }
+
+    try {
+      await saveEvent(updatedEvent);
+      enqueueSnackbar('일정이 이동되었습니다', { variant: 'success' });
+    } catch (error) {
+      console.error(error);
+      enqueueSnackbar('일정 이동 실패', { variant: 'error' });
+    } finally {
+      setDraggedEvent(null);
+    }
+  };
 
   const handleRecurringConfirm = async (editSingleOnly: boolean) => {
     if (recurringDialogMode === 'edit' && pendingRecurringEdit) {
@@ -290,6 +358,15 @@ function App() {
     resetForm();
   };
 
+  const handleCellClick = (date: Date) => {
+    // Format date as YYYY-MM-DD for the date input
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    const formattedDate = `${year}-${month}-${day}`;
+    setDate(formattedDate);
+  };
+
   const renderWeekView = () => {
     const weekDates = getWeekDates(currentDate);
     return (
@@ -311,6 +388,10 @@ function App() {
                 {weekDates.map((date) => (
                   <TableCell
                     key={date.toISOString()}
+                    data-testid={`week-cell-${date.toISOString().split('T')[0]}`}
+                    onClick={() => handleCellClick(date)}
+                    onDragOver={handleDragOver}
+                    onDrop={(e) => handleDrop(e, date.toISOString().split('T')[0])}
                     sx={{
                       height: '120px',
                       verticalAlign: 'top',
@@ -318,6 +399,10 @@ function App() {
                       padding: 1,
                       border: '1px solid #e0e0e0',
                       overflow: 'hidden',
+                      cursor: 'pointer',
+                      '&:hover': {
+                        backgroundColor: '#f5f5f5',
+                      },
                     }}
                   >
                     <Typography variant="body2" fontWeight="bold">
@@ -334,9 +419,13 @@ function App() {
                         return (
                           <Box
                             key={event.id}
+                            data-testid={`event-box-${event.id}`}
+                            draggable={event.repeat.type === 'none'}
+                            onDragStart={(e) => handleDragStart(e, event)}
                             sx={{
                               ...eventBoxStyles.common,
                               ...(isNotified ? eventBoxStyles.notified : eventBoxStyles.normal),
+                              cursor: event.repeat.type === 'none' ? 'move' : 'default',
                             }}
                           >
                             <Stack direction="row" spacing={1} alignItems="center">
@@ -396,9 +485,25 @@ function App() {
                     const dateString = day ? formatDate(currentDate, day) : '';
                     const holiday = holidays[dateString];
 
+                    const cellDate = day
+                      ? new Date(currentDate.getFullYear(), currentDate.getMonth(), day)
+                      : null;
+
                     return (
                       <TableCell
                         key={dayIndex}
+                        data-testid={
+                          cellDate
+                            ? `month-cell-${cellDate.toISOString().split('T')[0]}`
+                            : undefined
+                        }
+                        onClick={() => cellDate && handleCellClick(cellDate)}
+                        onDragOver={cellDate ? handleDragOver : undefined}
+                        onDrop={
+                          cellDate
+                            ? (e) => handleDrop(e, cellDate.toISOString().split('T')[0])
+                            : undefined
+                        }
                         sx={{
                           height: '120px',
                           verticalAlign: 'top',
@@ -407,6 +512,12 @@ function App() {
                           border: '1px solid #e0e0e0',
                           overflow: 'hidden',
                           position: 'relative',
+                          cursor: day ? 'pointer' : 'default',
+                          '&:hover': day
+                            ? {
+                                backgroundColor: '#f5f5f5',
+                              }
+                            : {},
                         }}
                       >
                         {day && (
@@ -426,6 +537,9 @@ function App() {
                               return (
                                 <Box
                                   key={event.id}
+                                  data-testid={`event-box-${event.id}`}
+                                  draggable={event.repeat.type === 'none'}
+                                  onDragStart={(e) => handleDragStart(e, event)}
                                   sx={{
                                     p: 0.5,
                                     my: 0.5,
@@ -436,6 +550,7 @@ function App() {
                                     minHeight: '18px',
                                     width: '100%',
                                     overflow: 'hidden',
+                                    cursor: event.repeat.type === 'none' ? 'move' : 'default',
                                   }}
                                 >
                                   <Stack direction="row" spacing={1} alignItems="center">
@@ -784,7 +899,17 @@ function App() {
         </Stack>
       </Stack>
 
-      <Dialog open={isOverlapDialogOpen} onClose={() => setIsOverlapDialogOpen(false)}>
+      <Dialog
+        open={isOverlapDialogOpen}
+        onClose={() => {
+          setIsOverlapDialogOpen(false);
+          setDraggedEvent(null);
+        }}
+        TransitionProps={{
+          unmountOnExit: true,
+          timeout: 0,
+        }}
+      >
         <DialogTitle>일정 겹침 경고</DialogTitle>
         <DialogContent>
           <DialogContentText>다음 일정과 겹칩니다:</DialogContentText>
@@ -796,30 +921,51 @@ function App() {
           <DialogContentText>계속 진행하시겠습니까?</DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setIsOverlapDialogOpen(false)}>취소</Button>
           <Button
-            color="error"
             onClick={() => {
               setIsOverlapDialogOpen(false);
-              saveEvent({
-                id: editingEvent ? editingEvent.id : undefined,
-                title,
-                date,
-                startTime,
-                endTime,
-                description,
-                location,
-                category,
-                repeat: {
-                  type: isRepeating ? repeatType : 'none',
-                  interval: repeatInterval,
-                  endDate: repeatEndDate || undefined,
-                },
-                notificationTime,
-              });
+              setDraggedEvent(null);
             }}
           >
-            계속 진행
+            취소
+          </Button>
+          <Button
+            color="error"
+            onClick={async () => {
+              setIsOverlapDialogOpen(false);
+
+              if (draggedEvent) {
+                try {
+                  await saveEvent(draggedEvent);
+                  enqueueSnackbar('일정이 이동되었습니다', { variant: 'success' });
+                } catch (error) {
+                  console.error(error);
+                  enqueueSnackbar('일정 이동 실패', { variant: 'error' });
+                } finally {
+                  setDraggedEvent(null);
+                }
+              } else {
+                await saveEvent({
+                  id: editingEvent ? editingEvent.id : undefined,
+                  title,
+                  date,
+                  startTime,
+                  endTime,
+                  description,
+                  location,
+                  category,
+                  repeat: {
+                    type: isRepeating ? repeatType : 'none',
+                    interval: repeatInterval,
+                    endDate: repeatEndDate || undefined,
+                  },
+                  notificationTime,
+                });
+                resetForm();
+              }
+            }}
+          >
+            계속
           </Button>
         </DialogActions>
       </Dialog>
