@@ -1,14 +1,9 @@
 /* global RequestInit */
 
+import { API_ENDPOINTS } from '../constants/api';
+import { DEFAULT_REPEAT_CONFIG } from '../constants/eventDefaults';
 import { Event } from '../types';
-
-/**
- * API endpoints for recurring event operations
- */
-const API_ENDPOINTS = {
-  events: '/api/events',
-  recurringEvents: '/api/recurring-events',
-} as const;
+import { isRecurringEvent } from '../utils/repeatTypeUtils';
 
 /**
  * HTTP method constants
@@ -19,14 +14,6 @@ const HTTP_METHODS = {
 } as const;
 
 /**
- * Default event repeat configuration for non-recurring events
- */
-const DEFAULT_REPEAT_CONFIG = {
-  type: 'none' as const,
-  interval: 0,
-};
-
-/**
  * Custom hook for managing recurring event operations
  * Provides functionality for editing and deleting recurring events
  */
@@ -34,10 +21,6 @@ export const useRecurringEventOperations = (
   events: Event[],
   updateEvents: (events: Event[]) => void
 ) => {
-  const isRecurringEvent = (event: Event): boolean => {
-    return event.repeat.type !== 'none' && event.repeat.interval > 0;
-  };
-
   const isSameRecurringSeries = (eventA: Event, eventB: Event): boolean => {
     return (
       eventA.repeat.type === eventB.repeat.type &&
@@ -87,15 +70,15 @@ export const useRecurringEventOperations = (
   };
 
   const updateEventOnServer = async (event: Event): Promise<boolean> => {
-    return makeApiRequest(`${API_ENDPOINTS.events}/${event.id}`, HTTP_METHODS.PUT, event);
+    return makeApiRequest(API_ENDPOINTS.EVENT_BY_ID(event.id), HTTP_METHODS.PUT, event);
   };
 
   const deleteEventOnServer = async (eventId: string): Promise<boolean> => {
-    return makeApiRequest(`${API_ENDPOINTS.events}/${eventId}`, HTTP_METHODS.DELETE);
+    return makeApiRequest(API_ENDPOINTS.EVENT_BY_ID(eventId), HTTP_METHODS.DELETE);
   };
 
   const deleteRecurringEventOnServer = async (repeatId: string): Promise<boolean> => {
-    return makeApiRequest(`${API_ENDPOINTS.recurringEvents}/${repeatId}`, HTTP_METHODS.DELETE);
+    return makeApiRequest(API_ENDPOINTS.RECURRING_EVENT_BY_ID(repeatId), HTTP_METHODS.DELETE);
   };
 
   const updateRecurringEventOnServer = async (
@@ -103,7 +86,7 @@ export const useRecurringEventOperations = (
     updateData: Partial<Event>
   ): Promise<boolean> => {
     return makeApiRequest(
-      `${API_ENDPOINTS.recurringEvents}/${repeatId}`,
+      API_ENDPOINTS.RECURRING_EVENT_BY_ID(repeatId),
       HTTP_METHODS.PUT,
       updateData
     );

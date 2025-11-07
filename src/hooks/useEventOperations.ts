@@ -1,6 +1,9 @@
 import { useSnackbar } from 'notistack';
 import { useEffect, useState } from 'react';
 
+import { API_ENDPOINTS } from '../constants/api';
+import { createNonRepeatingRepeatWithEndDate } from '../constants/eventDefaults';
+import { SNACKBAR_VARIANT } from '../constants/snackbar';
 import { Event, EventForm } from '../types';
 import { generateRepeatEvents } from '../utils/generateRepeatEvents';
 
@@ -25,7 +28,7 @@ export const useEventOperations = (editing: boolean, onSave?: () => void) => {
 
   const fetchEvents = async () => {
     try {
-      const response = await fetch('/api/events');
+      const response = await fetch(API_ENDPOINTS.EVENTS);
       if (!response.ok) {
         throw new Error('Failed to fetch events');
       }
@@ -33,7 +36,7 @@ export const useEventOperations = (editing: boolean, onSave?: () => void) => {
       setEvents(events);
     } catch (error) {
       console.error('Error fetching events:', error);
-      enqueueSnackbar(ERROR_MESSAGES.FETCH_FAILED, { variant: 'error' });
+      enqueueSnackbar(ERROR_MESSAGES.FETCH_FAILED, { variant: SNACKBAR_VARIANT.ERROR });
     }
   };
 
@@ -44,20 +47,16 @@ export const useEventOperations = (editing: boolean, onSave?: () => void) => {
         const editingEvent = {
           ...eventData,
           // ! TEST CASE
-          repeat: eventData.repeat ?? {
-            type: 'none',
-            interval: 0,
-            endDate: '',
-          },
+          repeat: eventData.repeat ?? createNonRepeatingRepeatWithEndDate(),
         };
 
-        response = await fetch(`/api/events/${(eventData as Event).id}`, {
+        response = await fetch(API_ENDPOINTS.EVENT_BY_ID((eventData as Event).id), {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(editingEvent),
         });
       } else {
-        response = await fetch('/api/events', {
+        response = await fetch(API_ENDPOINTS.EVENTS, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(eventData),
@@ -71,34 +70,58 @@ export const useEventOperations = (editing: boolean, onSave?: () => void) => {
       await fetchEvents();
       onSave?.();
       enqueueSnackbar(editing ? SUCCESS_MESSAGES.EVENT_UPDATED : SUCCESS_MESSAGES.EVENT_ADDED, {
-        variant: 'success',
+        variant: SNACKBAR_VARIANT.SUCCESS,
       });
     } catch (error) {
       console.error('Error saving event:', error);
+      enqueueSnackbar(ERROR_MESSAGES.SAVE_FAILED, { variant: SNACKBAR_VARIANT.ERROR });
+    }
+  };
+
+  // 드래그 앤 드롭 등에서 사용할 별도의 업데이트 함수
+  const updateEvent = async (eventData: Event) => {
+    try {
+      const response = await fetch(API_ENDPOINTS.EVENT_BY_ID(eventData.id), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...eventData,
+          repeat: eventData.repeat ?? createNonRepeatingRepeatWithEndDate(),
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to update event');
+      }
+
+      await fetchEvents();
+      enqueueSnackbar(SUCCESS_MESSAGES.EVENT_UPDATED, { variant: 'success' });
+    } catch (error) {
+      console.error('Error updating event:', error);
       enqueueSnackbar(ERROR_MESSAGES.SAVE_FAILED, { variant: 'error' });
     }
   };
 
   const deleteEvent = async (id: string) => {
     try {
-      const response = await fetch(`/api/events/${id}`, { method: 'DELETE' });
+      const response = await fetch(API_ENDPOINTS.EVENT_BY_ID(id), { method: 'DELETE' });
 
       if (!response.ok) {
         throw new Error('Failed to delete event');
       }
 
       await fetchEvents();
-      enqueueSnackbar(SUCCESS_MESSAGES.EVENT_DELETED, { variant: 'info' });
+      enqueueSnackbar(SUCCESS_MESSAGES.EVENT_DELETED, { variant: SNACKBAR_VARIANT.INFO });
     } catch (error) {
       console.error('Error deleting event:', error);
-      enqueueSnackbar(ERROR_MESSAGES.DELETE_FAILED, { variant: 'error' });
+      enqueueSnackbar(ERROR_MESSAGES.DELETE_FAILED, { variant: SNACKBAR_VARIANT.ERROR });
     }
   };
 
   const createRepeatEvent = async (eventData: EventForm) => {
     try {
       const newEvents = generateRepeatEvents(eventData);
-      const response = await fetch('/api/events-list', {
+      const response = await fetch(API_ENDPOINTS.EVENTS_LIST, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ events: newEvents }),
@@ -127,5 +150,5 @@ export const useEventOperations = (editing: boolean, onSave?: () => void) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { events, fetchEvents, saveEvent, deleteEvent, createRepeatEvent };
+  return { events, fetchEvents, saveEvent, updateEvent, deleteEvent, createRepeatEvent };
 };
