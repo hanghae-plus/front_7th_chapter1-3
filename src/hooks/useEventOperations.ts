@@ -1,8 +1,8 @@
 import { useSnackbar } from 'notistack';
 import { useEffect, useState } from 'react';
 
-import { Event, EventForm } from '../types';
-import { generateRepeatEvents } from '../utils/generateRepeatEvents';
+import { Event, EventFormData } from '@/types';
+import { generateRepeatEvents } from '@/utils/generateRepeatEvents';
 
 // 에러 메시지 상수
 const ERROR_MESSAGES = {
@@ -37,10 +37,12 @@ export const useEventOperations = (editing: boolean, onSave?: () => void) => {
     }
   };
 
-  const saveEvent = async (eventData: Event | EventForm) => {
+  const saveEvent = async (eventData: Event | EventFormData) => {
     try {
       let response;
-      if (editing) {
+      const isEditing = editing || !!(eventData as Event).id;
+
+      if (isEditing) {
         const editingEvent = {
           ...eventData,
           // ! TEST CASE
@@ -70,7 +72,7 @@ export const useEventOperations = (editing: boolean, onSave?: () => void) => {
 
       await fetchEvents();
       onSave?.();
-      enqueueSnackbar(editing ? SUCCESS_MESSAGES.EVENT_UPDATED : SUCCESS_MESSAGES.EVENT_ADDED, {
+      enqueueSnackbar(isEditing ? SUCCESS_MESSAGES.EVENT_UPDATED : SUCCESS_MESSAGES.EVENT_ADDED, {
         variant: 'success',
       });
     } catch (error) {
@@ -95,7 +97,7 @@ export const useEventOperations = (editing: boolean, onSave?: () => void) => {
     }
   };
 
-  const createRepeatEvent = async (eventData: EventForm) => {
+  const createRepeatEvent = async (eventData: EventFormData) => {
     try {
       const newEvents = generateRepeatEvents(eventData);
       const response = await fetch('/api/events-list', {
@@ -127,5 +129,5 @@ export const useEventOperations = (editing: boolean, onSave?: () => void) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { events, fetchEvents, saveEvent, deleteEvent, createRepeatEvent };
+  return { events, setEvents, fetchEvents, saveEvent, deleteEvent, createRepeatEvent };
 };

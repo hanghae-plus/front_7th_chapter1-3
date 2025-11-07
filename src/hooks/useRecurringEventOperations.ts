@@ -1,6 +1,6 @@
 /* global RequestInit */
 
-import { Event } from '../types';
+import { Event } from '@/types';
 
 /**
  * API endpoints for recurring event operations
@@ -32,7 +32,7 @@ const DEFAULT_REPEAT_CONFIG = {
  */
 export const useRecurringEventOperations = (
   events: Event[],
-  updateEvents: (events: Event[]) => void
+  updateEvents: (_events: Event[]) => void
 ) => {
   const isRecurringEvent = (event: Event): boolean => {
     return event.repeat.type !== 'none' && event.repeat.interval > 0;
