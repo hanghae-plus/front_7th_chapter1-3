@@ -172,7 +172,7 @@ app.put('/api/recurring-events/:repeatId', async (req, res) => {
     JSON.stringify({ events: newEvents })
   );
 
-  res.json(seriesEvents);
+  res.json(newEvents);
 });
 
 app.delete('/api/recurring-events/:repeatId', async (req, res) => {

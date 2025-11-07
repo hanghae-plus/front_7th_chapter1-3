@@ -162,6 +162,8 @@ export const useRecurringEventOperations = (
 
     const relatedEvents = findRelatedRecurringEvents(originalEvent);
 
+    console.log(relatedEvents);
+
     if (relatedEvents.length === 0 || editSingleOnly) {
       const singleEvent = createSingleEditEvent(updatedEvent);
       await updateEventOnServer(singleEvent);
