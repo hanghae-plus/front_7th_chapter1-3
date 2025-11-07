@@ -24,10 +24,11 @@ jobs:
         with:
           node-version: 20
           cache: 'pnpm'
-      - name: test basic
-        run: |
-          pnpm install
-          pnpm run lint
+      - name: Install dependencies
+        run: pnpm install
+      - name: Run lint
+        run: pnpm run lint
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -42,7 +43,9 @@ jobs:
         with:
           node-version: 20
           cache: 'pnpm'
-      - name: test basic
-        run: |
-          pnpm install
-          pnpm run test
+      - name: Install dependencies
+        run: pnpm install
+      - name: Run unit/integration tests
+        run: pnpm run test
+        env:
+          CI: true
