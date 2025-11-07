@@ -1,18 +1,12 @@
-import {
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  Typography,
-} from '@mui/material';
+import { Typography } from '@mui/material';
 
+import Dialog from '../stories/Dialog/Dialog.tsx';
 import { Event } from '../types';
 
 /**
  * Available operation modes for the recurring event dialog
  */
-type DialogMode = 'edit' | 'delete';
+type DialogMode = 'edit' | 'delete' | 'move';
 
 /**
  * Dialog content configuration for different modes
@@ -25,6 +19,10 @@ const DIALOG_CONFIG = {
   delete: {
     title: '반복 일정 삭제',
     message: '해당 일정만 삭제하시겠어요?',
+  },
+  move: {
+    title: '반복 일정 이동',
+    message: '해당 일정만 이동하시겠어요?',
   },
 } as const;
 
@@ -82,32 +80,39 @@ const RecurringEventDialog = ({
 
   const config = DIALOG_CONFIG[mode];
 
+  const actions = [
+    {
+      label: BUTTON_TEXT.cancel,
+      onClick: onClose,
+      color: 'inherit' as const,
+      variant: 'text' as const,
+    },
+    {
+      label: BUTTON_TEXT.no,
+      onClick: handleSeriesOperation,
+      color: 'primary' as const,
+      variant: 'outlined' as const,
+    },
+    {
+      label: BUTTON_TEXT.yes,
+      onClick: handleSingleOperation,
+      color: 'primary' as const,
+      variant: 'contained' as const,
+    },
+  ];
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
+      title={config.title}
+      actions={actions}
       maxWidth="sm"
       fullWidth
-      aria-labelledby="recurring-event-dialog-title"
-      aria-describedby="recurring-event-dialog-description"
+      ariaLabelledby="recurring-event-dialog-title"
+      ariaDescribedby="recurring-event-dialog-description"
     >
-      <DialogTitle id="recurring-event-dialog-title">{config.title}</DialogTitle>
-
-      <DialogContent>
-        <Typography id="recurring-event-dialog-description">{config.message}</Typography>
-      </DialogContent>
-
-      <DialogActions>
-        <Button onClick={onClose} color="inherit">
-          {BUTTON_TEXT.cancel}
-        </Button>
-        <Button onClick={handleSeriesOperation} variant="outlined" color="primary">
-          {BUTTON_TEXT.no}
-        </Button>
-        <Button onClick={handleSingleOperation} variant="contained" color="primary">
-          {BUTTON_TEXT.yes}
-        </Button>
-      </DialogActions>
+      <Typography id="recurring-event-dialog-description">{config.message}</Typography>
     </Dialog>
   );
 };
