@@ -12,7 +12,7 @@ import { Event } from '../types';
 /**
  * Available operation modes for the recurring event dialog
  */
-type DialogMode = 'edit' | 'delete';
+type DialogMode = 'edit' | 'delete' | 'drag';
 
 /**
  * Dialog content configuration for different modes
@@ -25,6 +25,10 @@ const DIALOG_CONFIG = {
   delete: {
     title: '반복 일정 삭제',
     message: '해당 일정만 삭제하시겠어요?',
+  },
+  drag: {
+    title: '반복 일정 이동',
+    message: '해당 일정만 변경하시겠습니까?',
   },
 } as const;
 
@@ -46,6 +50,7 @@ interface RecurringEventDialogProps {
   /** Callback fired when the dialog should be closed */
   onClose: () => void;
   /** Callback fired when user confirms an action */
+  // eslint-disable-next-line no-unused-vars
   onConfirm: (editSingleOnly: boolean) => void;
   /** The event being operated on */
   event: Event | null;
