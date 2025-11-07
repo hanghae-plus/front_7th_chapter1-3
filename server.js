@@ -13,6 +13,16 @@ app.use(express.json());
 
 const dbName = process.env.TEST_ENV === 'e2e' ? 'e2e.json' : 'realEvents.json';
 
+// E2E 테스트용 DB 초기화 엔드포인트
+app.post('/api/reset', async (req, res) => {
+  // E2E 환경에서만 동작
+  fs.writeFileSync(
+    `${__dirname}/src/__mocks__/response/${dbName}`,
+    JSON.stringify({ events: [] })
+  );
+  res.status(200).json({ message: 'Database reset successfully' });
+});
+
 const getEvents = async () => {
   const data = await readFile(`${__dirname}/src/__mocks__/response/${dbName}`, 'utf8');
 
@@ -22,6 +32,41 @@ const getEvents = async () => {
 app.get('/api/events', async (_, res) => {
   const events = await getEvents();
   res.json(events);
+});
+
+// 클릭 시 이벤트 폼에 양식 채우기
+app.get('/api/events/:id', async (req, res) => {
+  const events = await getEvents();
+  const id = req.params.id;
+  const eventIndex = events.events.findIndex((event) => event.id === id);
+  if (eventIndex > -1) {
+    res.json(events.events[eventIndex]);
+  }
+  else{
+    res.status(404).send('Event not found');
+  }
+});
+
+// 드래그앤 드롭 251105
+app.put('/api/events/drag', async (req, res) => {
+  const events = await getEvents();
+  const { id, date } = req.body;
+  const idx = events.events.findIndex(evt => evt.id === id);
+  console.log(id, date);
+  if (idx > -1) {
+    const newEvents = [...events.events];
+    newEvents[idx] = { ...newEvents[idx], date };
+
+    fs.writeFileSync(
+      `${__dirname}/src/__mocks__/response/${dbName}`,
+      JSON.stringify({
+        events: newEvents,
+      })
+    );
+    res.json(newEvents[idx]);
+  } else {
+    res.status(404).send('Event not found');
+  }
 });
 
 app.post('/api/events', async (req, res) => {

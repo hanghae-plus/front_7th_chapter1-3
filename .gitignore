@@ -8,3 +8,9 @@ node_modules
 /.local-browsers/
 /allure-results/
 /.allure/
+*storybook.log
+storybook-static
+
+# Playwright
+/blob-report/
+/playwright/.auth/
