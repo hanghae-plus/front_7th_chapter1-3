@@ -1,10 +1,8 @@
-import react from '@vitejs/plugin-react-swc';
 import { defineConfig } from 'vite';
 import { defineConfig as defineTestConfig, mergeConfig } from 'vitest/config';
 
 export default mergeConfig(
   defineConfig({
-    plugins: [react()],
     server: {
       proxy: {
         '/api': {
@@ -19,6 +17,12 @@ export default mergeConfig(
       globals: true,
       environment: 'jsdom',
       setupFiles: './src/setupTests.ts',
+      exclude: [
+        '**/node_modules/**',
+        '**/dist/**',
+        '**/e2e/**', // Playwright E2E 제외
+        '**/.{idea,git,cache,output,temp}/**',
+      ],
       coverage: {
         reportsDirectory: './.coverage',
         reporter: ['lcov', 'json', 'json-summary'],
