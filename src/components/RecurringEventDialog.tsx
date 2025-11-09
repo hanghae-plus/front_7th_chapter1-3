@@ -12,7 +12,7 @@ import { Event } from '../types';
 /**
  * Available operation modes for the recurring event dialog
  */
-type DialogMode = 'edit' | 'delete';
+type DialogMode = 'edit' | 'delete' | 'drag';
 
 /**
  * Dialog content configuration for different modes
@@ -25,6 +25,10 @@ const DIALOG_CONFIG = {
   delete: {
     title: '반복 일정 삭제',
     message: '해당 일정만 삭제하시겠어요?',
+  },
+  drag: {
+    title: '반복 일정 이동',
+    message: '해당 일정만 이동하시겠어요?',
   },
 } as const;
 
@@ -46,6 +50,7 @@ interface RecurringEventDialogProps {
   /** Callback fired when the dialog should be closed */
   onClose: () => void;
   /** Callback fired when user confirms an action */
+
   onConfirm: (editSingleOnly: boolean) => void;
   /** The event being operated on */
   event: Event | null;
@@ -62,7 +67,10 @@ const RecurringEventDialog = ({
   onClose,
   onConfirm,
   mode = 'edit',
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  event,
 }: RecurringEventDialogProps) => {
+  // event prop is intentionally unused as it's for future use
   /**
    * Handles the "Yes" button click - operates on single instance only
    */
