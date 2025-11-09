@@ -7,7 +7,7 @@ import {
   Typography,
 } from '@mui/material';
 
-import { Event } from '../types';
+import { Event } from '../../types';
 
 /**
  * Available operation modes for the recurring event dialog
@@ -40,7 +40,7 @@ const BUTTON_TEXT = {
 /**
  * Props for the RecurringEventDialog component
  */
-interface RecurringEventDialogProps {
+export interface RecurringEventDialogProps {
   /** Whether the dialog is open */
   open: boolean;
   /** Callback fired when the dialog should be closed */
