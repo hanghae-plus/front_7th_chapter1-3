@@ -38,6 +38,7 @@ import {
 import { useSnackbar } from 'notistack';
 import { useState } from 'react';
 
+import ConfirmDialog from './components/ConfirmDialog.tsx';
 import RecurringEventDialog from './components/RecurringEventDialog.tsx';
 import { useCalendarView } from './hooks/useCalendarView.ts';
 import { useEventForm } from './hooks/useEventForm.ts';
@@ -158,6 +159,7 @@ function App() {
   const { searchTerm, filteredEvents, setSearchTerm } = useSearch(events, currentDate, view);
 
   const [isOverlapDialogOpen, setIsOverlapDialogOpen] = useState(false);
+  const [isConfirmDialogOpen, setIsConfirmDialogOpen] = useState(false);
   const [overlappingEvents, setOverlappingEvents] = useState<Event[]>([]);
   const [isRecurringDialogOpen, setIsRecurringDialogOpen] = useState(false);
   const [pendingRecurringEdit, setPendingRecurringEdit] = useState<Event | null>(null);
@@ -165,7 +167,24 @@ function App() {
   const [recurringEditMode, setRecurringEditMode] = useState<boolean | null>(null); // true = single, false = all
   const [recurringDialogMode, setRecurringDialogMode] = useState<'edit' | 'delete'>('edit');
 
+  const [draggedEvent, setDraggedEvent] = useState<Event | null>(null);
+  const [confirmDialogTitle, setConfirmDialogTitle] = useState('');
+  const [confirmDialogMessage, setConfirmDialogMessage] = useState('');
+  const [confirmDialogResolver, setConfirmDialogResolver] = useState<
+    ((value: boolean) => void) | null
+  >(null);
   const { enqueueSnackbar } = useSnackbar();
+
+  const handleConfirm = async (ditSingleOnly: boolean) => {
+    setIsConfirmDialogOpen(false);
+    setConfirmDialogTitle('');
+    setConfirmDialogMessage('');
+    // Promise resolver를 호출하여 다이얼로그 결과 전달
+    if (confirmDialogResolver) {
+      confirmDialogResolver(ditSingleOnly);
+      setConfirmDialogResolver(null);
+    }
+  };
 
   const handleRecurringConfirm = async (editSingleOnly: boolean) => {
     if (recurringDialogMode === 'edit' && pendingRecurringEdit) {
@@ -290,6 +309,77 @@ function App() {
     resetForm();
   };
 
+  const cellClickHandler = (date: number | null) => {
+    // 날짜 선택 안됨
+    if (!date) return;
+
+    // 날짜 변경
+    const newDate = new Date(currentDate);
+    newDate.setDate(date);
+    setDate(formatDate(newDate));
+  };
+
+  const handleDragStart = (event: Event) => {
+    setDraggedEvent(event);
+    // editingEvent 설정
+    editEvent(event);
+  };
+
+  const handleDrop = async (targetDay: number) => {
+    if (!draggedEvent || !targetDay) return;
+
+    // 날짜 변경 확인 (날짜가 실제로 변경되지 않았으면 종료)
+    const newDate = formatDate(currentDate, targetDay);
+    if (draggedEvent.date === newDate) return;
+
+    // 반복일정 여부 확인 (날짜가 실제로 변경되었을 때만)
+    if (draggedEvent.repeat.type !== 'none') {
+      // Promise를 사용하여 사용자가 확인 버튼을 누를 때까지 기다림
+      const userConfirmed = await new Promise<boolean>((resolve) => {
+        setConfirmDialogResolver(() => resolve);
+        setConfirmDialogTitle('반복 일정 수정');
+        setConfirmDialogMessage('반복 일정은 날짜 변경시 반복 일정이 취소 됩니다.');
+        setIsConfirmDialogOpen(true);
+      });
+
+      // 사용자가 취소했거나 false를 반환한 경우 종료
+      if (!userConfirmed) {
+        setDraggedEvent(null);
+        return;
+      }
+    }
+
+    // 날짜 변경, 반복 초기화
+    const updatedEvent: Event = {
+      ...draggedEvent,
+      date: newDate,
+      repeat: { type: 'none', interval: 0, endDate: '' },
+    };
+
+    // 겹침 체크
+    const overlapping = findOverlappingEvents(updatedEvent, events);
+    const hasOverlapEvent = overlapping.length > 0;
+    if (hasOverlapEvent) {
+      setOverlappingEvents(overlapping);
+      editEvent(updatedEvent);
+      setIsOverlapDialogOpen(true);
+      setDraggedEvent(null);
+      return;
+    }
+
+    try {
+      await saveEvent(updatedEvent);
+      enqueueSnackbar('일정이 수정되었습니다', { variant: 'success' });
+    } catch (error) {
+      console.error(error);
+      enqueueSnackbar('일정 저장 실패', { variant: 'error' });
+    } finally {
+      setDraggedEvent(null);
+      setEditingEvent(null);
+      resetForm();
+    }
+  };
+
   const renderWeekView = () => {
     const weekDates = getWeekDates(currentDate);
     return (
@@ -319,6 +409,9 @@ function App() {
                       border: '1px solid #e0e0e0',
                       overflow: 'hidden',
                     }}
+                    onClick={() => cellClickHandler(date.getDate())}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => handleDrop(date.getDate() ?? 0)}
                   >
                     <Typography variant="body2" fontWeight="bold">
                       {date.getDate()}
@@ -338,13 +431,17 @@ function App() {
                               ...eventBoxStyles.common,
                               ...(isNotified ? eventBoxStyles.notified : eventBoxStyles.normal),
                             }}
+                            draggable={true}
+                            onDragStart={() => handleDragStart(event)}
                           >
                             <Stack direction="row" spacing={1} alignItems="center">
                               {isNotified && <Notifications fontSize="small" />}
                               {/* ! TEST CASE */}
                               {isRepeating && (
                                 <Tooltip
-                                  title={`${event.repeat.interval}${getRepeatTypeLabel(event.repeat.type)}마다 반복${
+                                  title={`${event.repeat.interval}${getRepeatTypeLabel(
+                                    event.repeat.type
+                                  )}마다 반복${
                                     event.repeat.endDate ? ` (종료: ${event.repeat.endDate})` : ''
                                   }`}
                                 >
@@ -408,6 +505,9 @@ function App() {
                           overflow: 'hidden',
                           position: 'relative',
                         }}
+                        onClick={() => cellClickHandler(day)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => handleDrop(day ?? 0)}
                       >
                         {day && (
                           <>
@@ -437,13 +537,17 @@ function App() {
                                     width: '100%',
                                     overflow: 'hidden',
                                   }}
+                                  draggable={true}
+                                  onDragStart={() => handleDragStart(event)}
                                 >
                                   <Stack direction="row" spacing={1} alignItems="center">
                                     {isNotified && <Notifications fontSize="small" />}
                                     {/* ! TEST CASE */}
                                     {isRepeating && (
                                       <Tooltip
-                                        title={`${event.repeat.interval}${getRepeatTypeLabel(event.repeat.type)}마다 반복${
+                                        title={`${event.repeat.interval}${getRepeatTypeLabel(
+                                          event.repeat.type
+                                        )}마다 반복${
                                           event.repeat.endDate
                                             ? ` (종료: ${event.repeat.endDate})`
                                             : ''
@@ -728,7 +832,9 @@ function App() {
                       {notifiedEvents.includes(event.id) && <Notifications color="error" />}
                       {event.repeat.type !== 'none' && (
                         <Tooltip
-                          title={`${event.repeat.interval}${getRepeatTypeLabel(event.repeat.type)}마다 반복${
+                          title={`${event.repeat.interval}${getRepeatTypeLabel(
+                            event.repeat.type
+                          )}마다 반복${
                             event.repeat.endDate ? ` (종료: ${event.repeat.endDate})` : ''
                           }`}
                         >
@@ -796,13 +902,22 @@ function App() {
           <DialogContentText>계속 진행하시겠습니까?</DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setIsOverlapDialogOpen(false)}>취소</Button>
+          <Button
+            onClick={() => {
+              setIsOverlapDialogOpen(false);
+              setEditingEvent(null);
+              setOverlappingEvents([]);
+              setDraggedEvent(null);
+            }}
+          >
+            취소
+          </Button>
           <Button
             color="error"
             onClick={() => {
               setIsOverlapDialogOpen(false);
               saveEvent({
-                id: editingEvent ? editingEvent.id : undefined,
+                id: editingEvent ? editingEvent.id : '',
                 title,
                 date,
                 startTime,
@@ -817,6 +932,7 @@ function App() {
                 },
                 notificationTime,
               });
+              setDraggedEvent(null);
             }}
           >
             계속 진행
@@ -834,6 +950,24 @@ function App() {
         onConfirm={handleRecurringConfirm}
         event={recurringDialogMode === 'edit' ? pendingRecurringEdit : pendingRecurringDelete}
         mode={recurringDialogMode}
+      />
+
+      <ConfirmDialog
+        open={isConfirmDialogOpen}
+        onClose={() => {
+          setIsConfirmDialogOpen(false);
+          setConfirmDialogTitle('');
+          setConfirmDialogMessage('');
+
+          // 사용자가 다이얼로그를 닫았을 때 false를 반환
+          if (confirmDialogResolver) {
+            confirmDialogResolver(false);
+            setConfirmDialogResolver(null);
+          }
+        }}
+        onConfirm={handleConfirm}
+        title={confirmDialogTitle}
+        message={confirmDialogMessage}
       />
 
       {notifications.length > 0 && (
