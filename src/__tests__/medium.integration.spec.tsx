@@ -91,6 +91,48 @@ describe('일정 CRUD 및 기본 기능', () => {
     expect(eventList.getByText('카테고리: 업무')).toBeInTheDocument();
   });
 
+  it('기존 일정 수정 중에 날짜 셀을 클릭하면 수정 폼의 날짜가 변경된다', async () => {
+    // GIVEN: 수정할 기존 일정이 존재하고, 수정 API 핸들러가 설정됨
+    setupMockHandlerUpdating([
+      {
+        id: '1',
+        title: '수정 전 회의',
+        date: '2025-10-15',
+        startTime: '09:00',
+        endTime: '10:00',
+        description: '이 내용은 수정될 수 있습니다.',
+        location: '회의실 A',
+        category: '업무',
+        repeat: { type: 'none', interval: 0 },
+        notificationTime: 10,
+      },
+    ]);
+    const { user } = setup(<App />);
+    await screen.findByText('일정 로딩 완료!');
+
+    // WHEN: 수정 아이콘을 클릭하여 수정 모드로 진입
+    await user.click(await screen.findByLabelText('Edit event'));
+
+    // WHEN: 달력에서 다른 날짜(20일)를 클릭
+    const monthView = screen.getByTestId('month-view');
+    const newDateCell = within(monthView).getByText('20');
+    await user.click(newDateCell);
+
+    // THEN: 폼의 날짜가 클릭한 날짜로 변경됨
+    const dateInput = screen.getByLabelText('날짜');
+    expect(dateInput).toHaveValue('2025-10-20');
+
+    // WHEN: 일정 수정 버튼을 클릭
+    await user.click(screen.getByTestId('event-submit-button'));
+
+    // THEN: 일정 수정 완료 스낵바가 노출됨
+    expect(await screen.findByText('일정이 수정되었습니다')).toBeInTheDocument();
+
+    // THEN: 이벤트 리스트에서 날짜가 변경되어 표시됨
+    const eventList = within(screen.getByTestId('event-list'));
+    expect(eventList.getByText('2025-10-20')).toBeInTheDocument();
+  });
+
   it('기존 일정의 세부 정보를 수정하고 변경사항이 정확히 반영된다', async () => {
     const { user } = setup(<App />);
 
